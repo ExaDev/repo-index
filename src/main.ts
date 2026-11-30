@@ -67,7 +67,12 @@ async function withCountedAuthors(
   now: Readonly<Date>,
 ): Promise<readonly Repo[]> {
   const { token, config } = settings;
-  const authors = await resolveAuthors(token, config.owner, config.authors);
+  const authors = await resolveAuthors(
+    token,
+    config.owner,
+    config.authors,
+    settings.credentialKind,
+  );
   if (authors === null) return repos;
   console.log(`Counting commits by ${String(authors.length)} author(s).`);
   const treatment = treatmentOf(settings);

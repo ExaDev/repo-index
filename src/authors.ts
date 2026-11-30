@@ -1,11 +1,13 @@
 import * as z from "zod";
 import { MS_PER_DAY, WINDOW_DAYS } from "./activity.ts";
 import { get, post, repositoryParts } from "./github.ts";
+import type { CredentialKind } from "./config.ts";
 import type { CommitWindows, Repo } from "./types.ts";
 
-/** Whose commits count towards a repository's recency: those of the accounts derived from the owner, of the listed logins, or of anyone. */
+/** Whose commits count towards a repository's recency: those of the accounts derived from the owner, of the organisation's members, of the listed logins, or of anyone. */
 export type AuthorSetting =
   | { readonly kind: "default" }
+  | { readonly kind: "members" }
   | { readonly kind: "list"; readonly logins: readonly string[] }
   | { readonly kind: "everyone" };
 
@@ -32,14 +34,18 @@ async function fetchAccount(
   return Account.parse(found);
 }
 
-/** Public membership is read, not full membership, because every credential sees the same list of it, so the default never depends on which credential runs. */
-async function publicMemberIds(token: string, org: string): Promise<string[]> {
+/** The ids in one of an organisation's member listings: `members`, which is everyone only to a credential that may read membership, or `public_members`, which is the same to every credential. */
+async function memberIds(
+  token: string,
+  org: string,
+  listing: "members" | "public_members",
+): Promise<string[]> {
   const ids: string[] = [];
   for (let page = 1; ; page += 1) {
-    const path = `/orgs/${encodeURIComponent(org)}/public_members?per_page=${String(MEMBERS_PER_PAGE)}&page=${String(page)}`;
+    const path = `/orgs/${encodeURIComponent(org)}/${listing}?per_page=${String(MEMBERS_PER_PAGE)}&page=${String(page)}`;
     const found = await get(token, path);
     if (found === undefined) {
-      throw new Error(`Could not list the public members of ${org}.`);
+      throw new Error(`Could not list the ${listing} of ${org}.`);
     }
     const members = z.array(z.object({ node_id: z.string() })).parse(found);
     ids.push(...members.map((m) => m.node_id));
@@ -48,14 +54,20 @@ async function publicMemberIds(token: string, org: string): Promise<string[]> {
 }
 
 /**
- * The GraphQL ids of the accounts whose commits count, or null when everyone's do. By default that is the owner when it is a user, and the organisation's public members when it is an organisation. Throws when a listed login does not exist or is an organisation, and when an organisation has no public members to default to.
+ * The GraphQL ids of the accounts whose commits count, or null when everyone's do. By default that is the owner when it is a user, and the organisation's public members when it is an organisation, since every credential reads the same list of those. Throws when a listed login does not exist or is an organisation, when an organisation has no public members to default to, and when its members are asked for with the workflow's own token or for an owner that is a user.
  */
 export async function resolveAuthors(
   token: string,
   owner: string,
   setting: AuthorSetting,
+  credential: CredentialKind,
 ): Promise<string[] | null> {
   if (setting.kind === "everyone") return null;
+  if (setting.kind === "members" && credential === "default") {
+    throw new Error(
+      "authors: @members needs a credential with the organisation's Members read permission; the workflow's own token reads public members only.",
+    );
+  }
   if (setting.kind === "list") {
     const ids: string[] = [];
     for (const login of setting.logins) {
@@ -70,8 +82,16 @@ export async function resolveAuthors(
     return ids;
   }
   const account = await fetchAccount(token, owner);
+  if (setting.kind === "members") {
+    if (account.type !== "Organization") {
+      throw new Error(
+        `authors: @members needs an organisation owner, and ${owner} is not an organisation.`,
+      );
+    }
+    return memberIds(token, owner, "members");
+  }
   if (account.type !== "Organization") return [account.node_id];
-  const members = await publicMemberIds(token, owner);
+  const members = await memberIds(token, owner, "public_members");
   if (members.length === 0) {
     throw new Error(
       `${owner} has no public members to take as authors; set authors to a list of logins, or "*" to count everyone.`,

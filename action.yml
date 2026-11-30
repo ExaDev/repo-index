@@ -11,7 +11,7 @@ inputs:
   token:
     description: A fine-grained personal access token with read-only Metadata and Contents access (Contents is needed to count commits for the activity sort). Give at most one of token and app-id. With neither, the workflow's own token is used, which sees public repositories only.
   app-id:
-    description: A GitHub App's id; an installation token is minted for owner, limited to read-only Metadata and Contents. Needs app-private-key.
+    description: A GitHub App's id; an installation token is minted for owner, limited to read-only Metadata and Contents, plus Members when authors is @members. Needs app-private-key.
   app-private-key:
     description: The private key of the GitHub App named by app-id.
   github-token:
@@ -30,7 +30,7 @@ inputs:
     description: Include forks.
     default: "false"
   authors:
-    description: 'Users whose commits count towards recency, as GitHub logins (a YAML list or comma-separated), or "*" for everyone. Defaults to the owner when it is a user, and to its public members when it is an organisation.'
+    description: 'Users whose commits count towards recency, as GitHub logins (a YAML list or comma-separated), "@members" for every member of an organisation owner (needs a credential with Members read; a GitHub App must be granted it), or "*" for everyone. Defaults to the owner when it is a user, and to its public members when it is an organisation.'
   cutoff-days:
     description: A repository with no counted commit on its default branch in this many days is left out. 7, 30, 90, 365 or none.
     default: "365"
@@ -130,6 +130,7 @@ runs:
         owner: ${{ inputs.owner || github.repository_owner }}
         permission-metadata: read
         permission-contents: read
+        permission-members: ${{ inputs.authors == '@members' && 'read' || '' }}
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
         node-version: "26"
