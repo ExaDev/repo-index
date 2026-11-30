@@ -1,3 +1,13 @@
+## [1.5.0](https://github.com/ExaDev/repo-index/compare/v1.4.2...v1.5.0) (2026-11-30)
+
+### Features
+
+- count only the chosen authors and list the past year by default ([fefaf56](https://github.com/ExaDev/repo-index/commit/fefaf56fc3b94ba27aa9062146344fb64f3a145e))
+
+### Bug Fixes
+
+- retry a dependency graph query that GitHub reports as timed out ([14acde9](https://github.com/ExaDev/repo-index/commit/14acde98069af178cc3e1135c87ec2250487b5a4))
+
 ## [1.4.2](https://github.com/ExaDev/repo-index/compare/v1.4.1...v1.4.2) (2026-11-25)
 
 ### Bug Fixes
