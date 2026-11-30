@@ -1,3 +1,9 @@
+## [1.6.0](https://github.com/ExaDev/repo-index/compare/v1.5.1...v1.6.0) (2026-11-30)
+
+### Features
+
+- count an organisation's members with authors [@members](https://github.com/members) ([012dc4c](https://github.com/ExaDev/repo-index/commit/012dc4ca09682ab0849a7b4fcdac876bb7a35533))
+
 ## [1.5.1](https://github.com/ExaDev/repo-index/compare/v1.5.0...v1.5.1) (2026-11-30)
 
 ### Bug Fixes
