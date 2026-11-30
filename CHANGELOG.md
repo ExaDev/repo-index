@@ -1,3 +1,9 @@
+## [1.5.1](https://github.com/ExaDev/repo-index/compare/v1.5.0...v1.5.1) (2026-11-30)
+
+### Bug Fixes
+
+- pass the App id to the token action without its deprecated input ([367c7ce](https://github.com/ExaDev/repo-index/commit/367c7ce2bf905a582491b5a3b16b30d08b17f831))
+
 ## [1.5.0](https://github.com/ExaDev/repo-index/compare/v1.4.2...v1.5.0) (2026-11-30)
 
 ### Features
