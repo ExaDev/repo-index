@@ -124,7 +124,8 @@ runs:
       if: inputs.app-id != ''
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       with:
-        app-id: ${{ inputs.app-id }}
+        # The token action signs with either an App id or a client id, and accepts both under client-id; its app-id input is deprecated.
+        client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.app-private-key }}
         owner: ${{ inputs.owner || github.repository_owner }}
         permission-metadata: read
