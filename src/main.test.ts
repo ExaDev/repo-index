@@ -219,6 +219,24 @@ test("authors can be listed as text or YAML, or opened to everyone", () => {
   });
 });
 
+test("@members asks for the organisation's members", () => {
+  assert.deepEqual(parsed({ INPUT_AUTHORS: "@members" }).authors, {
+    kind: "members",
+  });
+});
+
+test("the App token asks to read members only when @members needs it", () => {
+  const action = readFileSync(
+    new URL("../action.yml", import.meta.url),
+    "utf8",
+  );
+  assert.ok(
+    action.includes(
+      "permission-members: ${{ inputs.authors == '@members' && 'read' || '' }}",
+    ),
+  );
+});
+
 test("a malformed author list is refused", () => {
   assert.throws(() => parsed({ INPUT_AUTHORS: "ada bo" }), /ada bo/);
   assert.throws(() => parsed({ INPUT_AUTHORS: '"*", ada' }));

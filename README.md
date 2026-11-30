@@ -76,7 +76,7 @@ Exactly one of these, and the owner is read with metadata access only.
 
 - **Nothing.** The workflow's own token is used. It sees public repositories only, which is all a public profile README needs.
 - **`token`**: a fine-grained personal access token with read-only Metadata and Contents on the owner's repositories.
-- **`app-id` and `app-private-key`**: a GitHub App with read-only Metadata and Contents, installed on the owner. An installation token is minted for `owner`. Create the App under Settings, Developer settings, GitHub Apps (see [GitHub's guide](https://docs.github.com/en/apps/creating-github-apps)), install it on the owner, and store its id and private key as repository secrets.
+- **`app-id` and `app-private-key`**: a GitHub App with read-only Metadata and Contents (and organisation Members for `authors: "@members"`), installed on the owner. An installation token is minted for `owner`. Create the App under Settings, Developer settings, GitHub Apps (see [GitHub's guide](https://docs.github.com/en/apps/creating-github-apps)), install it on the owner, and store its id and private key as repository secrets.
 
 ## Whose commits count
 
@@ -86,16 +86,25 @@ Recency, meaning the activity headings, the activity sort and the cut-off, count
 | --------------------------------- | ---------------------------------------------------------------------------- |
 | unset, owner is a user            | The owner's.                                                                 |
 | unset, owner is an organisation   | Those of the organisation's public members. The run fails if there are none. |
+| `"@members"`, organisation owner  | Those of every member, read on each run. See below.                          |
 | logins, comma-separated or a list | Those of the listed accounts. A login that does not exist fails the run.     |
 | `"*"`                             | Everyone's.                                                                  |
 
-Public membership is the organisation default because every credential reads the same list. An index of private repositories that members work on without public membership needs them listed:
+Public membership is the organisation default because every credential reads the same list. An index of private repositories that members work on without public membership uses `"@members"`, which follows membership without editing the workflow:
+
+```yaml
+authors: "@members"
+```
+
+It needs a credential with the organisation's read-only Members permission. A GitHub App must be granted that permission, or the run fails when its token is minted; a personal access token must also belong to a member, since GitHub shows anyone else the public members only. The workflow's own token is refused.
+
+To count particular accounts instead, list them:
 
 ```yaml
 authors: ada, grace
 ```
 
-Write such a list only in a private repository if the memberships are not public. GitHub counts a commit for an account when its author email belongs to that account, so commits made under an unlinked email, or authored by a tool's own account, are not counted unless that account is listed. Each listed author costs additional queries, in proportion to the repositories with commits in the past year.
+Write such a list in a public repository only for accounts whose connection with the owner is already public. GitHub counts a commit for an account when its author email belongs to that account, so commits made under an unlinked email, or authored by a tool's own account, are not counted unless that account is listed. Each listed author costs additional queries, in proportion to the repositories with commits in the past year.
 
 ## Cut-off
 

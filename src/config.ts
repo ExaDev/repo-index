@@ -59,6 +59,8 @@ const LOGIN = /^[A-Za-z0-9_-]+(\[bot\])?$/;
 function authorSetting(value: string): AuthorSetting {
   if (value === "") return { kind: "default" };
   if (value === "*") return { kind: "everyone" };
+  // No login can hold an @, so this never names an account. Like `*`, it is read before the YAML parse.
+  if (value === "@members") return { kind: "members" };
   const logins = list(value);
   const invalid = logins.find((login) => !LOGIN.test(login));
   if (logins.length === 0 || invalid !== undefined) {

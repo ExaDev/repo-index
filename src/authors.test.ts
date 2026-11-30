@@ -40,9 +40,10 @@ function rest(table: Readonly<Record<string, unknown>>): string[] {
 
 test("by default a user's index counts that user's commits", async () => {
   rest({ "/users/ada": account("ada") });
-  assert.deepEqual(await resolveAuthors("t", "ada", { kind: "default" }), [
-    "id-ada",
-  ]);
+  assert.deepEqual(
+    await resolveAuthors("t", "ada", { kind: "default" }, "default"),
+    ["id-ada"],
+  );
 });
 
 test("by default an organisation's index counts its public members, over every page", async () => {
@@ -54,7 +55,7 @@ test("by default an organisation's index counts its public members, over every p
     "/orgs/acme/public_members?per_page=100&page=1": first,
     "/orgs/acme/public_members?per_page=100&page=2": [account("last")],
   });
-  const ids = await resolveAuthors("t", "acme", { kind: "default" });
+  const ids = await resolveAuthors("t", "acme", { kind: "default" }, "default");
   assert.deepEqual(ids, [
     ...first.map((_, i) => `id-m${String(i)}`),
     "id-last",
@@ -67,7 +68,7 @@ test("an organisation with no public members needs authors to be given", async (
     "/orgs/acme/public_members?per_page=100&page=1": [],
   });
   await assert.rejects(
-    async () => resolveAuthors("t", "acme", { kind: "default" }),
+    async () => resolveAuthors("t", "acme", { kind: "default" }, "default"),
     /set authors/,
   );
 });
@@ -78,10 +79,15 @@ test("listed authors are looked up by login, including bots", async () => {
     "/users/helper%5Bbot%5D": account("helper[bot]", "Bot"),
   });
   assert.deepEqual(
-    await resolveAuthors("t", "acme", {
-      kind: "list",
-      logins: ["ada", "helper[bot]"],
-    }),
+    await resolveAuthors(
+      "t",
+      "acme",
+      {
+        kind: "list",
+        logins: ["ada", "helper[bot]"],
+      },
+      "default",
+    ),
     ["id-ada", "id-helper[bot]"],
   );
 });
@@ -90,7 +96,12 @@ test("an unknown author fails the run", async () => {
   rest({});
   await assert.rejects(
     async () =>
-      resolveAuthors("t", "acme", { kind: "list", logins: ["nobody"] }),
+      resolveAuthors(
+        "t",
+        "acme",
+        { kind: "list", logins: ["nobody"] },
+        "default",
+      ),
     /nobody/,
   );
 });
@@ -98,14 +109,23 @@ test("an unknown author fails the run", async () => {
 test("an organisation cannot be listed as an author", async () => {
   rest({ "/users/acme": account("acme", "Organization") });
   await assert.rejects(
-    async () => resolveAuthors("t", "acme", { kind: "list", logins: ["acme"] }),
+    async () =>
+      resolveAuthors(
+        "t",
+        "acme",
+        { kind: "list", logins: ["acme"] },
+        "default",
+      ),
     /organisation/,
   );
 });
 
 test("everyone resolves to no filter without any request", async () => {
   const seen = rest({});
-  assert.equal(await resolveAuthors("t", "acme", { kind: "everyone" }), null);
+  assert.equal(
+    await resolveAuthors("t", "acme", { kind: "everyone" }, "default"),
+    null,
+  );
   assert.equal(seen.length, 0);
 });
 
@@ -225,4 +245,34 @@ test("history counts are batched so no request outgrows a repository page", asyn
     MANY * authors.length + MANY * SHORTER_WINDOWS,
   );
   assert.ok(out.every((r) => r.commits.last7 === 1));
+});
+
+test("@members counts every member the credential can read, over every page", async () => {
+  const first = Array.from({ length: PAGE }, (_, i) =>
+    account(`m${String(i)}`),
+  );
+  rest({
+    "/users/acme": account("acme", "Organization"),
+    "/orgs/acme/members?per_page=100&page=1": first,
+    "/orgs/acme/members?per_page=100&page=2": [account("last")],
+  });
+  const ids = await resolveAuthors("t", "acme", { kind: "members" }, "app");
+  assert.equal(ids?.length, PAGE + 1);
+});
+
+test("@members is refused with the workflow's own token, which reads public members only", async () => {
+  const seen = rest({});
+  await assert.rejects(
+    async () => resolveAuthors("t", "acme", { kind: "members" }, "default"),
+    /Members/,
+  );
+  assert.equal(seen.length, 0);
+});
+
+test("@members needs an organisation owner", async () => {
+  rest({ "/users/ada": account("ada") });
+  await assert.rejects(
+    async () => resolveAuthors("t", "ada", { kind: "members" }, "token"),
+    /organisation/,
+  );
 });
