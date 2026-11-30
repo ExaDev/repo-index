@@ -1,5 +1,6 @@
 import { appendFileSync } from "node:fs";
-import { activityScore } from "./activity.ts";
+import { activityScore, committedWithin } from "./activity.ts";
+import { countAuthorCommits, resolveAuthors } from "./authors.ts";
 import { assertCredentialSeesPrivate, readSettings } from "./config.ts";
 import type { Settings } from "./config.ts";
 import { fetchRelations, fetchRepos, isRepositoryPrivate } from "./github.ts";
@@ -17,29 +18,67 @@ import { groupRepos, normaliseTopics, unusedTopicSettings } from "./topics.ts";
 import type { RawRelations, Repo, Treatment } from "./types.ts";
 
 export interface Selection {
+  /** The repositories to list. */
   readonly included: Repo[];
+  /** Every repository that would be listed if there were no cut-off. */
+  readonly candidates: Repo[];
   readonly countedPrivate: number;
 }
 
-/**
- * Applies the archive, fork and rule filters. Repositories matched `exclude` are dropped, `count` ones only add to a private total and are never named.
- */
-export function select(repos: readonly Repo[], settings: Settings): Selection {
+/** What the archive, fork and rule filters make of a repository, whatever its recency. */
+function treatmentOf(settings: Settings): (repo: Repo) => Treatment {
   const { config } = settings;
   const treatment = compileRules(settings.rules, {
     public: "include",
     private: config.privateRepos,
   });
+  return (repo) => {
+    if (repo.isArchived && !config.includeArchived) return "exclude";
+    if (repo.isFork && !config.includeForks) return "exclude";
+    return treatment(repo);
+  };
+}
+
+/**
+ * Applies the archive, fork, rule and cut-off filters. Repositories matched `exclude` are dropped, `count` ones only add to a private total and are never named, and neither is listed nor counted without a commit inside the cut-off.
+ */
+export function select(repos: readonly Repo[], settings: Settings): Selection {
+  const { cutoffDays } = settings.config;
+  const treatment = treatmentOf(settings);
   const included: Repo[] = [];
+  const candidates: Repo[] = [];
   let countedPrivate = 0;
   for (const repo of repos) {
-    if (repo.isArchived && !config.includeArchived) continue;
-    if (repo.isFork && !config.includeForks) continue;
-    const action: Treatment = treatment(repo);
-    if (action === "include") included.push(repo);
-    else if (action === "count" && repo.isPrivate) countedPrivate += 1;
+    const action = treatment(repo);
+    if (action === "exclude") continue;
+    const recent = cutoffDays === null || committedWithin(repo, cutoffDays);
+    if (action === "include") {
+      candidates.push(repo);
+      if (recent) included.push(repo);
+    } else if (recent && repo.isPrivate) countedPrivate += 1;
   }
-  return { included, countedPrivate };
+  return { included, candidates, countedPrivate };
+}
+
+/** The repositories with commit counts limited to the configured authors. Excluded ones are returned as fetched, since their counts are never read. */
+async function withCountedAuthors(
+  repos: readonly Repo[],
+  settings: Settings,
+  now: Readonly<Date>,
+): Promise<readonly Repo[]> {
+  const { token, config } = settings;
+  const authors = await resolveAuthors(token, config.owner, config.authors);
+  if (authors === null) return repos;
+  console.log(`Counting commits by ${String(authors.length)} author(s).`);
+  const treatment = treatmentOf(settings);
+  const counted = await countAuthorCommits(
+    token,
+    repos.filter((repo) => treatment(repo) !== "exclude"),
+    authors,
+    now,
+  );
+  const byName = new Map(counted.map((repo) => [repo.nameWithOwner, repo]));
+  return repos.map((repo) => byName.get(repo.nameWithOwner) ?? repo);
 }
 
 /** A private repository's name in a public file discloses the project, so naming one requires a private target. */
@@ -65,13 +104,17 @@ export async function run(): Promise<void> {
   const { config } = settings;
   assertCredentialSeesPrivate(config.visibility, settings.credentialKind);
 
+  const now = new Date();
   const repos = await fetchRepos(
     settings.token,
     config.owner,
     config.visibility === "public" ? "PUBLIC" : null,
-    new Date(),
+    now,
   );
-  const { included, countedPrivate } = select(repos, settings);
+  const { included, candidates, countedPrivate } = select(
+    await withCountedAuthors(repos, settings, now),
+    settings,
+  );
   if (included.length === 0) {
     throw new Error(
       `No repositories selected for ${config.owner}; refusing to write an empty index.`,
@@ -93,13 +136,21 @@ export async function run(): Promise<void> {
   const wantsRelated =
     config.columns.includes("related") && config.relations.length > 0;
   const checksLeaks = config.leakPolicy !== "off" && privateSlugs.size > 0;
+  // The cut-off keeps a repository out of the index, not out of the leak check: its public text can still name a private one.
+  const checked = checksLeaks ? candidates.filter((r) => !r.isPrivate) : [];
+  const related = new Set([...(wantsRelated ? included : []), ...checked]);
   const raw: ReadonlyMap<string, RawRelations> =
-    wantsRelated || checksLeaks
-      ? await fetchRelations(settings.token, included, everyRepo, config.marker)
+    related.size > 0
+      ? await fetchRelations(
+          settings.token,
+          [...related],
+          everyRepo,
+          config.marker,
+        )
       : new Map();
 
   const leaks = checksLeaks
-    ? findLeaks(included, raw, everyRepo, (slug) => privateSlugs.has(slug))
+    ? findLeaks(checked, raw, everyRepo, (slug) => privateSlugs.has(slug))
     : [];
   for (const leak of leaks) {
     console.log(
@@ -161,7 +212,7 @@ export async function run(): Promise<void> {
       warning(`${m.repo.nameWithOwner} has no ${m.fields.join(" or ")}`),
     );
   }
-  for (const unused of unusedTopicSettings(included, settings)) {
+  for (const unused of unusedTopicSettings(candidates, settings)) {
     console.log(warning(`Configured topic matches no repository: ${unused}`));
   }
   const summary = process.env.GITHUB_STEP_SUMMARY;

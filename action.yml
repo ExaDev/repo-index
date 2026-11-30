@@ -29,6 +29,11 @@ inputs:
   include-forks:
     description: Include forks.
     default: "false"
+  authors:
+    description: 'Users whose commits count towards recency, as GitHub logins (a YAML list or comma-separated), or "*" for everyone. Defaults to the owner when it is a user, and to its public members when it is an organisation.'
+  cutoff-days:
+    description: A repository with no counted commit on its default branch in this many days is left out. 7, 30, 90, 365 or none.
+    default: "365"
   rules:
     description: Ordered include, count or exclude rules as YAML (inline, or a path to a file). The first matching rule wins. Each rule has a match (a name glob over owner/repo, a /regex/, or a map of visibility, org, topic and lang) and an action.
   output-paths:
@@ -62,7 +67,7 @@ inputs:
     description: Heading for repositories that fall in no group.
     default: Ungrouped
   group-by:
-    description: activity (by the shortest window with a commit on the default branch, from the last 7 days to older than a year), topic, language or none. With activity the topics are a column instead.
+    description: activity (by the shortest window with a commit on the default branch, from the last 7 days to older than a year, which appears only with cutoff-days none), topic, language or none. With activity the topics are a column instead.
     default: activity
   topic-aliases:
     description: YAML map of variant topic to canonical topic, applied first and case-insensitively.
@@ -145,6 +150,8 @@ runs:
         INPUT_PRIVATE_REPOS: ${{ inputs.private-repos }}
         INPUT_INCLUDE_ARCHIVED: ${{ inputs.include-archived }}
         INPUT_INCLUDE_FORKS: ${{ inputs.include-forks }}
+        INPUT_AUTHORS: ${{ inputs.authors }}
+        INPUT_CUTOFF_DAYS: ${{ inputs.cutoff-days }}
         INPUT_RULES: ${{ inputs.rules }}
         INPUT_OUTPUT_PATHS: ${{ inputs.output-paths }}
         INPUT_MARKER: ${{ inputs.marker }}
