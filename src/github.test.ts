@@ -54,6 +54,15 @@ test("a transient GraphQL error is retried and the later page is used", async ()
   assert.equal(seen.calls(), 2);
 });
 
+test("a dependency graph timeout is retried and the later page is used", async () => {
+  const seen = respond(
+    { errors: [{ path: ["repository"], message: "timedout" }] },
+    EMPTY_PAGE,
+  );
+  await fetchRepos("t", "acme", null, new Date());
+  assert.equal(seen.calls(), 2);
+});
+
 test("a 502 is retried, then succeeds", async () => {
   const seen = respond(BAD_GATEWAY, EMPTY_PAGE);
   await fetchRepos("t", "acme", null, new Date());

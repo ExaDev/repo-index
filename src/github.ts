@@ -136,9 +136,9 @@ async function pause(milliseconds: number): Promise<void> {
   });
 }
 
-/** GitHub reports an overloaded query as `Something went wrong while executing your query` inside a 200 response, which a repeated request usually clears. */
+/** GitHub reports an overloaded query inside a 200 response, as `Something went wrong while executing your query` or, from the dependency graph, as the bare message `timedout`. A repeated request usually clears either. */
 const TRANSIENT_GRAPHQL_ERROR =
-  /something went wrong while executing your query/i;
+  /something went wrong while executing your query|"message":"timedout"/i;
 
 function isRetryableStatus(status: number): boolean {
   return status >= FIRST_SERVER_ERROR && status <= LAST_RETRYABLE_ERROR;
