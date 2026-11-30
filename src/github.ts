@@ -129,6 +129,7 @@ function retryPause(attempt: number): number {
 /** Status codes that a repeated request can clear: the server errors from 500 up to and including 504. */
 const FIRST_SERVER_ERROR = 500;
 const LAST_RETRYABLE_ERROR = 504;
+const NOT_FOUND = 404;
 
 async function pause(milliseconds: number): Promise<void> {
   return new Promise((resolve) => {
@@ -182,7 +183,7 @@ function parseJson(text: string): unknown {
   }
 }
 
-async function post(
+export async function post(
   token: string,
   body: unknown,
   tolerateErrors: (error: unknown) => boolean = () => false,
@@ -233,6 +234,27 @@ async function post(
   }
 }
 
+/** The parsed body of a REST request, or undefined when GitHub answers 404. */
+export async function get(token: string, path: string): Promise<unknown> {
+  const url = `${process.env.GITHUB_API_URL ?? "https://api.github.com"}${path}`;
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (response.ok) {
+      const parsed: unknown = await response.json();
+      return parsed;
+    }
+    if (response.status === NOT_FOUND) return undefined;
+    if (!isRetryableStatus(response.status) || attempt === ATTEMPTS) {
+      throw new Error(
+        `GitHub request for ${path} failed: ${String(response.status)} ${response.statusText}`,
+      );
+    }
+    await pause(retryPause(attempt));
+  }
+}
+
 /** Every repository the owner holds that the token can see, paginated, with the response validated. */
 export async function fetchRepos(
   token: string,
@@ -275,17 +297,11 @@ export async function isRepositoryPrivate(
   token: string,
   nameWithOwner: string,
 ): Promise<boolean> {
-  const url = `${process.env.GITHUB_API_URL ?? "https://api.github.com"}/repos/${nameWithOwner}`;
-  const response = await fetch(url, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) {
-    throw new Error(
-      `Could not read visibility of ${nameWithOwner}: ${String(response.status)}`,
-    );
+  const found = await get(token, `/repos/${nameWithOwner}`);
+  if (found === undefined) {
+    throw new Error(`Could not read visibility of ${nameWithOwner}: 404`);
   }
-  const json = z.object({ private: z.boolean() }).parse(await response.json());
-  return json.private;
+  return z.object({ private: z.boolean() }).parse(found).private;
 }
 
 /** Repositories per request for the cheap relationship fields (fork parent, template and README). */
@@ -349,7 +365,11 @@ const DependenciesNode = z
 /** Manifests whose dependencies are read in one request. */
 const MANIFESTS_PER_REQUEST = 4;
 
-function parts(nameWithOwner: string): { owner: string; name: string } {
+/** The two halves of `owner/name`, refused unless both are safe to put inside a query. */
+export function repositoryParts(nameWithOwner: string): {
+  owner: string;
+  name: string;
+} {
   const [owner = "", name = ""] = nameWithOwner.split("/");
   if (!SAFE_NAME.test(owner) || !SAFE_NAME.test(name)) {
     throw new Error(`Unexpected repository name: ${nameWithOwner}`);
@@ -385,7 +405,7 @@ async function fetchLinks(
   batch: readonly Repo[],
 ): Promise<z.infer<typeof LinksNode>[]> {
   const fields = batch.map((repo, index) => {
-    const { owner, name } = parts(repo.nameWithOwner);
+    const { owner, name } = repositoryParts(repo.nameWithOwner);
     return `r${String(index)}: repository(owner: "${owner}", name: "${name}") { parent { nameWithOwner } templateRepository { nameWithOwner } readme: object(expression: "HEAD:README.md") { ... on Blob { text } } }`;
   });
   const json = z
@@ -402,7 +422,7 @@ async function fetchLinks(
 
 /** The repositories one repository's dependency graph resolves to, read manifest by manifest because one request for all of them times out on a large repository. */
 async function fetchDependencies(token: string, repo: Repo): Promise<string[]> {
-  const { owner, name } = parts(repo.nameWithOwner);
+  const { owner, name } = repositoryParts(repo.nameWithOwner);
   const manifests: { id: string; filename: string }[] = [];
   let manifestCursor: string | null = null;
   for (;;) {

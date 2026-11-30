@@ -1,4 +1,4 @@
-import type { Repo } from "./types.ts";
+import type { CommitWindows, Repo } from "./types.ts";
 
 /** Milliseconds in a day. */
 export const MS_PER_DAY = 86_400_000;
@@ -7,8 +7,24 @@ export const MS_PER_DAY = 86_400_000;
 const WEEK = 7;
 const MONTH = 30;
 const QUARTER = 90;
-const YEAR = 365;
+/** The longest window, and so the default age beyond which a repository is left out of the index. */
+export const YEAR = 365;
 export const WINDOW_DAYS = [WEEK, MONTH, QUARTER, YEAR] as const;
+
+/** A window commit counts are fetched for, in days. */
+export type WindowDays = (typeof WINDOW_DAYS)[number];
+
+const WINDOW_KEYS: Readonly<Record<WindowDays, keyof CommitWindows>> = {
+  [WEEK]: "last7",
+  [MONTH]: "last30",
+  [QUARTER]: "last90",
+  [YEAR]: "last365",
+};
+
+/** Whether the repository has a counted commit within the window. */
+export function committedWithin(repo: Repo, days: WindowDays): boolean {
+  return repo.commits[WINDOW_KEYS[days]] > 0;
+}
 
 /** Default half-life, in days, of a commit's contribution to a repository's activity. */
 export const DEFAULT_HALF_LIFE_DAYS = 30;

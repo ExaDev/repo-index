@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as z from "zod";
 import { parse } from "yaml";
-import { DEFAULT_HALF_LIFE_DAYS } from "./activity.ts";
+import { DEFAULT_HALF_LIFE_DAYS, WINDOW_DAYS, YEAR } from "./activity.ts";
+import type { AuthorSetting } from "./authors.ts";
 import { PERCENT } from "./languages.ts";
 import { RELATION_KINDS } from "./relations.ts";
 import { COLUMNS } from "./render.ts";
@@ -51,6 +52,36 @@ function lowerSet(value: string): Set<string> {
   return new Set(list(value).map((s) => s.toLowerCase()));
 }
 
+/** A user login, which may carry an underscore suffix for managed accounts or `[bot]` for an app's account. */
+const LOGIN = /^[A-Za-z0-9_-]+(\[bot\])?$/;
+
+/** `*` is read before the YAML parse, where a bare asterisk is an alias and an error. */
+function authorSetting(value: string): AuthorSetting {
+  if (value === "") return { kind: "default" };
+  if (value === "*") return { kind: "everyone" };
+  const logins = list(value);
+  const invalid = logins.find((login) => !LOGIN.test(login));
+  if (logins.length === 0 || invalid !== undefined) {
+    throw new Error(
+      `authors: expected GitHub logins as a list or comma-separated text, or "*" alone, got: ${invalid ?? value}`,
+    );
+  }
+  return { kind: "list", logins };
+}
+
+const cutoff = z.string().transform((value, context) => {
+  if (value === "none") return null;
+  const days = WINDOW_DAYS.find((window) => String(window) === value);
+  if (days === undefined) {
+    context.addIssue({
+      code: "custom",
+      message: `cutoff-days must be ${WINDOW_DAYS.join(", ")} or none, got: ${value}`,
+    });
+    return z.NEVER;
+  }
+  return days;
+});
+
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 
 export const Config = z.object({
@@ -61,6 +92,8 @@ export const Config = z.object({
   privateRepos: z.enum(["exclude", "count", "include"]),
   includeArchived: bool,
   includeForks: bool,
+  authors: z.custom<AuthorSetting>(),
+  cutoffDays: cutoff,
   outputPaths: z
     .array(z.string())
     .min(1, "output-paths needs at least one file"),
@@ -148,6 +181,8 @@ export function readSettings(): Settings {
     privateRepos: firstNonEmpty(env("private-repos"), "exclude"),
     includeArchived: firstNonEmpty(env("include-archived"), "false"),
     includeForks: firstNonEmpty(env("include-forks"), "false"),
+    authors: authorSetting(env("authors")),
+    cutoffDays: firstNonEmpty(env("cutoff-days"), String(YEAR)),
     outputPaths: env("output-paths")
       .split("\n")
       .map((s) => s.trim())
